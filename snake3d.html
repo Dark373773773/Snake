@@ -43,7 +43,7 @@
 
   /* ---------- Minimap ---------- */
   #minimap {
-    position: fixed; left: 16px; bottom: 80px; z-index: 4;
+    position: fixed; left: 16px; bottom: 16px; z-index: 4;
     width: 160px; height: 160px; padding: 4px;
     background: rgba(12, 35, 18, 0.68);
     border: 2px solid rgba(255,255,255,0.78);
@@ -117,7 +117,7 @@
 
   /* ---------- D-pad (mobile) ---------- */
   #dpad {
-    position: fixed; bottom: 84px; right: 18px; z-index: 6;
+    position: fixed; bottom: 20px; right: 18px; z-index: 6;
     display: none;
     grid-template-columns: repeat(3, 58px);
     grid-template-rows: repeat(2, 58px);
@@ -168,6 +168,7 @@
 <div id="hud">
   <div class="stat"><div class="v" id="score">0</div><div class="l">Score</div></div>
   <div class="stat"><div class="v" id="best">0</div><div class="l">Best</div></div>
+  <div class="stat hidden" id="oppStat"><div class="v" id="oppScore">0</div><div class="l">Friend</div></div>
 </div>
 <button id="pauseBtn" title="Pause / resume">⏸</button>
 <button id="viewBtn" title="Change view">🎥</button>
@@ -203,13 +204,15 @@
     </div>
     <button class="btn" id="startBtn">Play</button>
     <button class="btn alt" id="skinBtn">Snake style</button>
+    <br><button class="btn alt" id="inviteBtn">👥 Play with a friend</button>
+    <p id="netMsg" style="word-break:break-all;user-select:text;-webkit-user-select:text"></p>
   </div>
 </div>
 
 <div class="overlay hidden" id="pauseScreen">
   <div class="card">
     <h1>Paused</h1>
-    <p>Press <kbd>Space</kbd> to continue</p>
+    <p>Tap or press <kbd>Space</kbd> to continue</p>
   </div>
 </div>
 
@@ -219,6 +222,7 @@
     <div class="newbest" id="newBest">🏆 New Best Score!</div>
     <p class="score-line">Score <span id="finalScore">0</span> &nbsp;·&nbsp; Best <span id="finalBest">0</span></p>
     <p style="font-size:12px;color:#999;">Press <kbd>Enter</kbd> to play again</p>
+    <p class="score-line" id="vsResult"></p>
     <button class="btn" id="againBtn">Play Again</button>
   </div>
 </div>
@@ -240,6 +244,7 @@
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
 <script>
 (function () {
   'use strict';
@@ -785,6 +790,7 @@
     hide(el.over);
     hide(el.pause);
     el.pauseBtn.textContent = '⏸';
+    announceRound();
   }
 
   function togglePause() {
@@ -889,6 +895,11 @@
   el.pauseBtn.addEventListener('click', function () {
     ensureAudio();
     if (state === 'playing' || state === 'paused') togglePause();
+  });
+
+  el.pause.addEventListener('click', function () {
+    ensureAudio();
+    if (state === 'paused') togglePause();
   });
 
   // settings panel
@@ -1218,6 +1229,85 @@
     st[2] = btn;
     $('styles').appendChild(btn);
   });
+
+  // ============================ Play with a friend ============================
+  var peer = null, conn = null, round = 0, joining = false, opp = null;
+  function netMsg(t) { $('netMsg').textContent = t; }
+  function online() { return conn && conn.open; }
+  function announceRound() {
+    if (!online() || joining) return;
+    round++;
+    conn.send({ t: 'go', r: round });
+  }
+  function wire(c) {
+    conn = c;
+    c.on('open', function () {
+      opp = null; round = 0;
+      $('oppStat').classList.remove('hidden');
+      netMsg('✅ Friend connected! Press Play.');
+    });
+    c.on('data', function (m) {
+      if (m.t === 's') { opp = m; $('oppScore').textContent = m.score; }
+      else if (m.t === 'go' && m.r > round) {
+        round = m.r;
+        if (state === 'playing' || state === 'paused') return;
+        if (previewing) $('skinDone').click();
+        hide(el.settingsPanel);
+        joining = true; startGame(); joining = false;
+      }
+    });
+    c.on('close', function () {
+      if (conn !== c) return;
+      conn = null; opp = null;
+      $('oppStat').classList.add('hidden');
+      netMsg('Friend disconnected.');
+    });
+  }
+  function netError(e) {
+    netMsg('Could not connect (' + e.type + '). Refresh and try again.');
+  }
+  setInterval(function () {
+    var text = '', wait = false;
+    if (online()) {
+      var busy = state === 'playing' || state === 'paused';
+      conn.send({ t: 's', r: round, score: score, done: !busy });
+      if (state === 'over' && round > 0) {
+        if (!opp || opp.r < round || !opp.done) { text = '⏳ Friend is still playing...'; wait = true; }
+        else if (opp.r === round) text = score > opp.score ? '🏆 You beat your friend!' : score < opp.score ? '😅 Your friend won' : '🤝 Draw';
+      }
+    }
+    $('vsResult').textContent = text;
+    el.againBtn.disabled = wait;
+    el.againBtn.style.opacity = wait ? 0.5 : 1;
+  }, 300);
+
+  var inviteLink = '';
+  function shareLink() {
+    netMsg('Send this to your friend and keep this page open: ' + inviteLink);
+    if (navigator.share) navigator.share({ title: '3D Snake', url: inviteLink }).catch(function () {});
+    else if (navigator.clipboard) navigator.clipboard.writeText(inviteLink).catch(function () {});
+  }
+  $('inviteBtn').addEventListener('click', function () {
+    if (!window.Peer) { netMsg('Online play could not load.'); return; }
+    if (inviteLink) { shareLink(); return; }
+    var code = 'snk3d-' + Math.random().toString(36).slice(2, 10);
+    netMsg('Creating link...');
+    peer = new Peer(code);
+    peer.on('open', function () { inviteLink = location.href.split(/[?#]/)[0] + '?room=' + code; shareLink(); });
+    peer.on('connection', function (c) {
+      if (online()) { c.on('open', function () { c.close(); }); return; }
+      wire(c);
+    });
+    peer.on('error', netError);
+  });
+  var room = new URLSearchParams(location.search).get('room');
+  if (room && window.Peer) {
+    $('inviteBtn').classList.add('hidden');
+    netMsg('Connecting to your friend...');
+    peer = new Peer();
+    peer.on('open', function () { wire(peer.connect(room, { reliable: true })); });
+    peer.on('error', netError);
+  }
 
   var lastNow = performance.now();
   var lastMapKey = '';
