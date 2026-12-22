@@ -1,0 +1,1259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>3D Snake</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; }
+  body {
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    background: #8fd3f4;
+  }
+  canvas { display: block; }
+
+  /* ---------- HUD ---------- */
+  #hud {
+    position: fixed; top: 12px; left: 12px; z-index: 5;
+    display: flex; gap: 8px;
+  }
+  .stat {
+    background: rgba(255,255,255,0.92);
+    border-radius: 12px; padding: 7px 14px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.18);
+    text-align: center; min-width: 70px;
+  }
+  .stat .v { font-size: 22px; font-weight: 700; color: #1b5e20; line-height: 1.1; }
+  .stat .l { font-size: 10px; letter-spacing: 1px; color: #667; text-transform: uppercase; }
+
+  #pauseBtn, #settingsBtn {
+    position: fixed; top: 12px; right: 12px; z-index: 5;
+    width: 46px; height: 46px; border-radius: 12px; border: none;
+    background: rgba(255,255,255,0.92); font-size: 18px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.18);
+    cursor: pointer;
+  }
+  #pauseBtn:active, #settingsBtn:active { transform: scale(0.93); }
+  #settingsBtn { right: 12px; }
+  #pauseBtn { display: none; }
+
+  /* ---------- Minimap ---------- */
+  #minimap {
+    position: fixed; left: 16px; bottom: 80px; z-index: 4;
+    width: 160px; height: 160px; padding: 4px;
+    background: rgba(12, 35, 18, 0.68);
+    border: 2px solid rgba(255,255,255,0.78);
+    border-radius: 12px;
+    box-shadow: 0 3px 12px rgba(0,0,0,0.28);
+    pointer-events: none;
+  }
+  #minimapCanvas { display: block; width: 100%; height: 100%; }
+
+  /* ---------- Settings ---------- */
+  #settingsPanel { z-index: 20; }
+  #settingsPanel .card { position: relative; width: min(320px, 86vw); }
+  @media (max-width: 520px) { #minimap { width: 124px; height: 124px; } }
+  #settingsPanel h2 { color: #1b5e20; margin-bottom: 16px; text-align: center; }
+  #settingsClose {
+    position: absolute; top: 8px; right: 9px;
+    width: 30px; height: 30px; border: none; border-radius: 50%;
+    background: #d32f2f; color: #fff; font-size: 23px; line-height: 28px;
+    cursor: pointer;
+  }
+  #settingsClose:active { transform: scale(0.92); }
+  .setting-row {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 18px; padding: 12px 2px; color: #333; font-size: 17px;
+    border-bottom: 1px solid #e7e2d8;
+  }
+  .setting-row:last-child { border-bottom: none; }
+  .setting-row input { width: 21px; height: 21px; accent-color: #2e7d32; }
+
+  /* ---------- Overlays ---------- */
+  .overlay {
+    position: fixed; inset: 0; z-index: 10;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(10, 25, 15, 0.55);
+  }
+  .hidden { display: none !important; }
+  .card {
+    background: #fffdf7;
+    border-radius: 18px;
+    padding: 30px 38px;
+    text-align: center;
+    box-shadow: 0 12px 44px rgba(0,0,0,0.4);
+    max-width: 88vw;
+  }
+  .card h1 { font-size: 34px; color: #1b5e20; margin-bottom: 8px; }
+  .card p { color: #555; margin: 7px 0; font-size: 14px; line-height: 1.55; }
+  .card .score-line { font-size: 20px; color: #1b5e20; font-weight: 600; }
+  .card .score-line span { font-size: 26px; }
+  kbd {
+    display: inline-block; background: #eef3ee; border: 1px solid #c9d6c9;
+    border-bottom-width: 2px; border-radius: 5px; padding: 1px 7px;
+    font-size: 11px; color: #333; font-family: inherit;
+  }
+  .touch-hint { color: #888; font-size: 13px; }
+  .newbest {
+    display: none; background: #fff3c4; color: #7a5c00;
+    border-radius: 999px; padding: 4px 14px; font-size: 13px;
+    font-weight: 700; margin-top: 10px;
+  }
+  .btn {
+    margin-top: 16px;
+    background: #2e7d32; color: #fff;
+    border: none; border-radius: 999px;
+    padding: 12px 38px; font-size: 18px; font-weight: 600;
+    cursor: pointer; font-family: inherit;
+    box-shadow: 0 4px 14px rgba(46,125,50,0.45);
+    transition: transform 0.1s, background 0.2s;
+  }
+  .btn:hover { background: #256428; }
+  .btn:active { transform: scale(0.96); }
+
+  /* ---------- D-pad (mobile) ---------- */
+  #dpad {
+    position: fixed; bottom: 84px; right: 18px; z-index: 6;
+    display: none;
+    grid-template-columns: repeat(3, 58px);
+    grid-template-rows: repeat(2, 58px);
+    gap: 8px;
+  }
+  #dpad button {
+    font-size: 20px; border: none; border-radius: 14px;
+    background: rgba(255,255,255,0.78); color: #1b5e20;
+    box-shadow: 0 3px 10px rgba(0,0,0,0.25);
+    touch-action: none; cursor: pointer;
+  }
+  #dpad button:active { background: #c8e6c9; transform: scale(0.94); }
+  #dpad .up    { grid-column: 2; grid-row: 1; }
+  #dpad .left  { grid-column: 1; grid-row: 2; }
+  #dpad .down  { grid-column: 2; grid-row: 2; }
+  #dpad .right { grid-column: 3; grid-row: 2; }
+  @media (pointer: coarse) { #dpad { display: grid; } }
+
+  @media (max-width: 520px) {
+    .stat { min-width: 58px; padding: 6px 10px; }
+    .stat .v { font-size: 18px; }
+    .card { padding: 24px 22px; }
+    .card h1 { font-size: 27px; }
+  }
+  body.fp #dpad .up, body.fp #dpad .down { display: none; }
+  #dpad { grid-template-rows: 58px 58px; }
+  body.fp #dpad .left { grid-column: 1; }
+  body.fp #dpad .right { grid-column: 3; }
+  #viewBtn {
+    position: fixed; top: 12px; right: 66px; z-index: 5; width: 46px; height: 46px;
+    border: none; border-radius: 12px; background: rgba(255,255,255,0.92);
+    font-size: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.18); cursor: pointer;
+  }
+  .btn.alt { background: #fff; color: #2e7d32; border: 2px solid #2e7d32; }
+  #skinScreen { align-items: flex-end; background: none; backdrop-filter: none; }
+  #skinScreen .card { margin-bottom: 18px; padding: 18px 20px; }
+  #swatches { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+  #swatches button { width: 44px; height: 44px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 1px #999; cursor: pointer; }
+  #swatches button.on { box-shadow: 0 0 0 4px #222; }
+  body.skin #hud, body.skin #viewBtn, body.skin #settingsBtn, body.skin #minimap, body.skin #dpad { visibility: hidden; }
+  #styles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+  #styles button { padding: 9px 12px; border-radius: 12px; border: 2px solid #c9d6c9; background: #fff; font: inherit; font-size: 14px; cursor: pointer; }
+  #styles button.on { border-color: #222; background: #eef3ee; }
+</style>
+</head>
+<body>
+
+<div id="hud">
+  <div class="stat"><div class="v" id="score">0</div><div class="l">Score</div></div>
+  <div class="stat"><div class="v" id="best">0</div><div class="l">Best</div></div>
+</div>
+<button id="pauseBtn" title="Pause / resume">⏸</button>
+<button id="viewBtn" title="Change view">🎥</button>
+<button id="settingsBtn" title="Settings">⚙</button>
+
+<div id="minimap">
+  <canvas id="minimapCanvas" width="320" height="320"></canvas>
+</div>
+
+<div class="overlay hidden" id="settingsPanel">
+  <div class="card">
+    <h2>Settings</h2>
+    <button id="settingsClose">×</button>
+    <div class="setting-row">
+      <label for="soundToggle">Sound</label>
+      <input type="checkbox" id="soundToggle">
+    </div>
+    <div class="setting-row">
+      <label for="minimapToggle">Minimap</label>
+      <input type="checkbox" id="minimapToggle">
+    </div>
+    <button class="btn" id="lobbyBtn">Back to lobby</button>
+  </div>
+</div>
+
+<div class="overlay" id="startScreen">
+  <div class="card">
+    <h1>🐍 3D Snake</h1>
+    <p>Eat apples, grow longer, go faster.<br>Don't hit the fence or your own tail!</p>
+    <div class="keys">
+      <p><kbd>↑</kbd> <kbd>←</kbd> <kbd>↓</kbd> <kbd>→</kbd> or <kbd>WASD</kbd> to turn (← →) &nbsp;·&nbsp; <kbd>Space</kbd> to pause</p>
+      <p class="touch-hint">📱 Swipe left / right, or use ◀ ▶</p>
+    </div>
+    <button class="btn" id="startBtn">Play</button>
+    <button class="btn alt" id="skinBtn">Snake style</button>
+  </div>
+</div>
+
+<div class="overlay hidden" id="pauseScreen">
+  <div class="card">
+    <h1>Paused</h1>
+    <p>Press <kbd>Space</kbd> to continue</p>
+  </div>
+</div>
+
+<div class="overlay hidden" id="overScreen">
+  <div class="card">
+    <h1 id="overTitle">Game Over</h1>
+    <div class="newbest" id="newBest">🏆 New Best Score!</div>
+    <p class="score-line">Score <span id="finalScore">0</span> &nbsp;·&nbsp; Best <span id="finalBest">0</span></p>
+    <p style="font-size:12px;color:#999;">Press <kbd>Enter</kbd> to play again</p>
+    <button class="btn" id="againBtn">Play Again</button>
+  </div>
+</div>
+
+<div class="overlay hidden" id="skinScreen">
+  <div class="card">
+    <p>Pick your snake’s color and head</p>
+    <div id="swatches"></div>
+    <div id="styles"></div>
+    <button class="btn" id="skinDone">Done</button>
+  </div>
+</div>
+
+<div id="dpad">
+  <button class="up"    data-dx="0"  data-dz="-1">▲</button>
+  <button class="left"  data-dx="-1" data-dz="0">◀</button>
+  <button class="down"  data-dx="0"  data-dz="1">▼</button>
+  <button class="right" data-dx="1"  data-dz="0">▶</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  // ============================ Config ============================
+  var GRID = 20;            // 20x20 cells
+  var HALF = GRID / 2;      // 10
+  var BASE_TICK = 0.28;     // seconds per cell at start
+  var MIN_TICK = 0.10;      // fastest
+  var SPEEDUP = 0.94;       // tick interval multiplier per apple
+  var TAU = Math.PI * 2;
+  var CAM_OFFSET = new THREE.Vector3(0, 15, 11);
+
+  // ============================ DOM ============================
+  function $(id) { return document.getElementById(id); }
+  var el = {
+    score: $('score'), best: $('best'),
+    start: $('startScreen'), pause: $('pauseScreen'), over: $('overScreen'),
+    startBtn: $('startBtn'), againBtn: $('againBtn'), pauseBtn: $('pauseBtn'),
+    overTitle: $('overTitle'), newBest: $('newBest'),
+    finalScore: $('finalScore'), finalBest: $('finalBest'),
+    settingsBtn: $('settingsBtn'), settingsPanel: $('settingsPanel'),
+    settingsClose: $('settingsClose'),
+    soundToggle: $('soundToggle'),
+    minimapToggle: $('minimapToggle')
+  };
+  function show(n) { n.classList.remove('hidden'); }
+  function hide(n) { n.classList.add('hidden'); }
+
+  // ============================ Audio ============================
+  var actx = null;
+  var soundEnabled = true;
+  function loadSettings() {
+    try {
+      soundEnabled = localStorage.getItem('snake3d_sound') !== 'false';
+      var minimapEnabled = localStorage.getItem('snake3d_minimap') !== 'false';
+      if (typeof minimapEnabled === 'boolean') {
+        $('minimap').style.display = minimapEnabled ? 'block' : 'none';
+      }
+    } catch (e) { /* no localStorage */ }
+  }
+  function saveSettings() {
+    try {
+      localStorage.setItem('snake3d_sound', String(soundEnabled));
+      localStorage.setItem('snake3d_minimap', String($('minimap').style.display !== 'none'));
+    } catch (e) { /* no localStorage */ }
+  }
+  function ensureAudio() {
+    try {
+      if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === 'suspended') actx.resume();
+    } catch (e) { /* no audio */ }
+  }
+  function tone(freq, at, dur, type, vol) {
+    if (!soundEnabled || !actx) return;
+    var o = actx.createOscillator(), g = actx.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.setValueAtTime(vol, at);
+    g.gain.exponentialRampToValueAtTime(0.001, at + dur);
+    o.connect(g); g.connect(actx.destination);
+    o.start(at); o.stop(at + dur);
+  }
+  function playEat() {
+    if (!actx) return;
+    var t = actx.currentTime;
+    tone(520, t, 0.10, 'square', 0.4);
+    tone(880, t + 0.08, 0.14, 'square', 0.4);
+    tone(1320, t + 0.18, 0.18, 'triangle', 0.5);
+  }
+  function playOver() {
+    if (!actx) return;
+    var t = actx.currentTime;
+    tone(392, t, 0.20, 'sawtooth', 0.16);
+    tone(262, t + 0.18, 0.30, 'sawtooth', 0.16);
+    tone(165, t + 0.40, 0.50, 'sawtooth', 0.16);
+  }
+
+  // ============================ Three.js setup ============================
+  var renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  document.body.appendChild(renderer.domElement);
+
+  var scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x8fd3f4);
+  scene.fog = new THREE.Fog(0x8fd3f4, 45, 90);
+
+  var camera = new THREE.PerspectiveCamera(110, window.innerWidth / window.innerHeight, 0.1, 200);
+  camera.position.set(0.5, CAM_OFFSET.y, 0.5 + CAM_OFFSET.z);
+  camera.lookAt(0.5, 0, 0.5);
+
+  // Lights
+  var hemi = new THREE.HemisphereLight(0xbfe3ff, 0x4b7a3b, 0.8);
+  scene.add(hemi);
+  var sun = new THREE.DirectionalLight(0xfff4d6, 0.95);
+  sun.position.set(18, 28, 14);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.camera.near = 5;
+  sun.shadow.camera.far = 80;
+  sun.shadow.camera.left = -16;
+  sun.shadow.camera.right = 16;
+  sun.shadow.camera.top = 16;
+  sun.shadow.camera.bottom = -16;
+  sun.shadow.bias = -0.0005;
+  sun.shadow.camera.updateProjectionMatrix();
+  scene.add(sun);
+
+  // ---------- Floor (checkered grass) ----------
+  function grain(g, size, count, colors, len) {
+    for (var i = 0; i < count; i++) {
+      var x = Math.random() * size, y = Math.random() * size;
+      g.strokeStyle = colors[(Math.random() * colors.length) | 0];
+      g.lineWidth = 1 + Math.random() * 1.5;
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + (Math.random() - 0.5) * len, y - Math.random() * len); g.stroke();
+    }
+  }
+  var BLADES = ['#2f5a22', '#3f6f2a', '#5d8c38', '#79a447', '#8fae55', '#6b5a35'];
+  function makeGrassTexture() {
+    var c = document.createElement('canvas');
+    c.width = c.height = 512;
+    var g = c.getContext('2d');
+    g.fillStyle = '#4c7a30'; g.fillRect(0, 0, 512, 512);
+    grain(g, 512, 9000, BLADES, 9);
+    var tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(16, 16);
+    tex.anisotropy = 4;
+    return tex;
+  }
+  function makeFloorTexture() {
+    var c = document.createElement('canvas');
+    c.width = c.height = 1024;
+    var g = c.getContext('2d');
+    var s = 1024 / GRID;
+    for (var x = 0; x < GRID; x++) {
+      for (var z = 0; z < GRID; z++) {
+        g.fillStyle = ((x + z) % 2 === 0) ? '#5f8f3b' : '#4f7d31';
+        g.fillRect(x * s, z * s, s, s);
+      }
+    }
+    grain(g, 1024, 22000, BLADES, 8);
+    var tex = new THREE.CanvasTexture(c);
+    tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+    return tex;
+  }
+  var grass = new THREE.Mesh(
+    new THREE.PlaneGeometry(80, 80),
+    new THREE.MeshStandardMaterial({ map: makeGrassTexture(), roughness: 1 })
+  );
+  grass.rotation.x = -Math.PI / 2;
+  grass.position.y = -0.02;
+  grass.receiveShadow = true;
+  scene.add(grass);
+
+  var board = new THREE.Mesh(
+    new THREE.PlaneGeometry(GRID, GRID),
+    new THREE.MeshStandardMaterial({ map: makeFloorTexture(), roughness: 1 })
+  );
+  board.rotation.x = -Math.PI / 2;
+  board.receiveShadow = true;
+  scene.add(board);
+
+  // ---------- Fence ----------
+  (function buildFence() {
+    var g = new THREE.Group();
+    var wood = new THREE.MeshStandardMaterial({ color: 0x8a5a33, roughness: 0.85 });
+    var postGeo = new THREE.BoxGeometry(0.35, 1.0, 0.35);
+    var F = 10.5;
+    function postAt(x, z) {
+      var p = new THREE.Mesh(postGeo, wood);
+      p.position.set(x, 0.5, z);
+      p.castShadow = false;
+      g.add(p);
+    }
+    var ts = [-10.5, -5.25, 0, 5.25, 10.5];
+    var ti = [-5.25, 0, 5.25];
+    for (var i = 0; i < ts.length; i++) { postAt(ts[i], -F); postAt(ts[i], F); }
+    for (var j = 0; j < ti.length; j++) { postAt(-F, ti[j]); postAt(F, ti[j]); }
+    function rail(geo, x, y, z) {
+      var r = new THREE.Mesh(geo, wood);
+      r.position.set(x, y, z);
+      r.castShadow = false;
+      g.add(r);
+    }
+    var railX = new THREE.BoxGeometry(21.4, 0.15, 0.15);
+    var railZ = new THREE.BoxGeometry(0.15, 0.15, 21.4);
+    [0.35, 0.8].forEach(function (h) {
+      rail(railX, 0, h, -F); rail(railX, 0, h, F);
+      rail(railZ, -F, h, 0); rail(railZ, F, h, 0);
+    });
+    scene.add(g);
+  })();
+
+  // ---------- Scenery: trees, bushes, flowers, clouds, butterflies ----------
+  function rnd(a, b) { return a + Math.random() * (b - a); }
+  var dummy = new THREE.Object3D();
+  function outside(min, max) { // random spot around the arena, never inside it
+    var u = rnd(-max, max), v = rnd(min, max) * (Math.random() < 0.5 ? -1 : 1);
+    return Math.random() < 0.5 ? [u, v] : [v, u];
+  }
+  function scatter(geo, color, list) { // one draw call for many copies
+    var im = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: color }), list.length);
+    list.forEach(function (d, i) {
+      dummy.position.set(d[0], d[1], d[2]); dummy.scale.set(d[3], d[4] || d[3], d[3]);
+      dummy.updateMatrix(); im.setMatrixAt(i, dummy.matrix);
+    });
+    if (geo.userData && geo.userData.vary) list.forEach(function (d, i) {
+      im.setColorAt(i, new THREE.Color().setScalar(rnd(0.7, 1.2)));
+    });
+    scene.add(im);
+  }
+  function rough(radius) { // lumpy ball of leaves
+    var geo = new THREE.IcosahedronGeometry(radius, 2), pos = geo.attributes.position;
+    for (var i = 0; i < pos.count; i++) {
+      var x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      var k = 1 + 0.22 * Math.sin(x * 9.1 + y * 4.7) * Math.sin(y * 8.3 + z * 6.1) + 0.12 * Math.sin(z * 17 + x * 13);
+      pos.setXYZ(i, x * k, y * k, z * k);
+    }
+    geo.computeVertexNormals();
+    geo.userData = { vary: true };
+    return geo;
+  }
+  var trunks = [], leavesA = [], leavesB = [], pines = [], bushes = [], rocks = [], flowers = [[], [], []];
+  for (var n = 0; n < 60; n++) {
+    var a = outside(12.8, 24), k = rnd(0.8, 1.4), x = a[0], z = a[1];
+    trunks.push([x, 0.8 * k, z, k]);
+    if (n % 3 === 0) { // pine: stacked tiers
+      for (var t = 0; t < 4; t++) pines.push([x, (1.4 + t * 0.55) * k, z, k * (1 - t * 0.2), k]);
+    } else { // broad tree: several overlapping clumps
+      var list = n % 3 === 1 ? leavesA : leavesB;
+      list.push([x, 2.2 * k, z, k]);
+      for (var m = 0; m < 4; m++)
+        list.push([x + rnd(-0.7, 0.7) * k, rnd(1.7, 2.7) * k, z + rnd(-0.7, 0.7) * k, k * rnd(0.5, 0.75)]);
+    }
+  }
+  for (var b = 0; b < 60; b++) { var bp = outside(11.3, 18); bushes.push([bp[0], 0.2, bp[1], rnd(0.5, 1.1), rnd(0.4, 0.7)]); }
+  for (var rk = 0; rk < 25; rk++) { var rp = outside(11.2, 20); rocks.push([rp[0], 0.1, rp[1], rnd(0.4, 1)]); }
+  for (var f = 0; f < 240; f++) { var fp = outside(11, 17); flowers[f % 3].push([fp[0], 0.12, fp[1], rnd(0.7, 1.3)]); }
+  scatter(new THREE.CylinderGeometry(0.13, 0.27, 1.6, 9), 0x5a4030, trunks);
+  scatter(rough(0.85), 0x3b6b27, leavesA);
+  scatter(rough(0.8), 0x567f2c, leavesB);
+  var pineGeo = new THREE.ConeGeometry(0.95, 1.1, 11); pineGeo.userData = { vary: true };
+  scatter(pineGeo, 0x24503a, pines);
+  scatter(rough(0.45), 0x3f702c, bushes);
+  scatter(new THREE.IcosahedronGeometry(0.35, 0), 0x9aa0a6, rocks);
+  [0xffffff, 0xffd93d, 0xff6fae].forEach(function (c, i) {
+    scatter(new THREE.IcosahedronGeometry(0.12, 0), c, flowers[i]);
+  });
+  var clouds = [], flies = [];
+  var puff = new THREE.IcosahedronGeometry(1.6, 1), cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false });
+  for (var c = 0; c < 7; c++) {
+    var cloud = new THREE.Group();
+    [[0, 0, 1.2], [1.8, -0.2, 0.9], [-1.8, -0.3, 0.8]].forEach(function (q) {
+      var m = new THREE.Mesh(puff, cloudMat);
+      m.position.set(q[0], q[1], 0); m.scale.set(q[2], q[2] * 0.6, q[2]); cloud.add(m);
+    });
+    cloud.position.set(rnd(-40, 40), rnd(10, 16), c % 2 ? rnd(25, 40) : rnd(-40, -25));
+    scene.add(cloud); clouds.push(cloud);
+  }
+  var wingGeo = new THREE.PlaneGeometry(0.22, 0.28);
+  [0xff8a3d, 0xffe14d, 0x7ec8ff, 0xff6fae, 0xc79bff, 0xffffff].forEach(function (col, i) {
+    var fly = new THREE.Group(), wm = new THREE.MeshBasicMaterial({ color: col, side: THREE.DoubleSide });
+    [-1, 1].forEach(function (sx) {
+      var hinge = new THREE.Group(), w = new THREE.Mesh(wingGeo, wm);
+      w.rotation.x = -Math.PI / 2; w.position.x = 0.11 * sx;
+      hinge.add(w); fly.add(hinge);
+    });
+    var home = outside(10.8, 13);
+    scene.add(fly); flies.push({ g: fly, x: home[0], z: home[1], o: i * 1.7 });
+  });
+  function animateWorld(dt, t) {
+    clouds.forEach(function (cl) { cl.position.x += dt * 0.7; if (cl.position.x > 45) cl.position.x = -45; });
+    flies.forEach(function (fl) {
+      var w = Math.sin(t * 14 + fl.o) * 0.9;
+      fl.g.children[0].rotation.z = -w; fl.g.children[1].rotation.z = w;
+      fl.g.position.set(fl.x + Math.sin(t * 0.7 + fl.o) * 1.5, 1 + Math.sin(t * 2 + fl.o) * 0.3, fl.z + Math.cos(t * 0.5 + fl.o) * 1.5);
+    });
+  }
+
+  // ---------- Snake skin: scales + yellow belly ----------
+  var scaleCanvas = document.createElement('canvas');
+  scaleCanvas.width = scaleCanvas.height = 256;
+  (function () {
+    var g = scaleCanvas.getContext('2d');
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, 256, 256);
+    g.strokeStyle = '#b4cc9e'; g.lineWidth = 2;
+    for (var y = 0; y <= 16; y++)
+      for (var x = 0; x <= 16; x++) {
+        g.beginPath(); g.arc(x * 16, y * 16 + (x % 2) * 8, 9, -Math.PI / 2, Math.PI / 2); g.stroke();
+      }
+  })();
+  var scaleTex = new THREE.CanvasTexture(scaleCanvas);
+  function skin(radius) {
+    var geo = new THREE.SphereGeometry(radius, 28, 20);
+    geo.rotateX(Math.PI / 2);
+    var pos = geo.attributes.position, colors = [];
+    for (var i = 0; i < pos.count; i++) {
+      var c = new THREE.Color(pos.getY(i) < -radius * 0.25 ? 0xd9e36a : 0x5cbf3a);
+      colors.push(c.r, c.g, c.b);
+    }
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    return geo;
+  }
+  var bodyMat = new THREE.MeshStandardMaterial({ map: scaleTex, vertexColors: true, roughness: 0.3 });
+
+  // ---------- Snake head: big cartoon eyes, open smiling mouth ----------
+  var head = new THREE.Group();
+  var headMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.35 });
+  var ballGeo = new THREE.SphereGeometry(1, 16, 12);
+  function mat(color, rough) { return new THREE.MeshStandardMaterial({ color: color, roughness: rough }); }
+  function part(m, x, y, z, sx, sy, sz, geo) {
+    var o = new THREE.Mesh(geo || ballGeo, m);
+    o.position.set(x, y, z); o.scale.set(sx, sy, sz);
+    head.add(o);
+    return o;
+  }
+  var headGeo = skin(1), jawMat = mat(0xd9e36a, 0.35);
+  part(headMat, 0, 0.06, 0.00, 0.45, 0.33, 0.55, headGeo).castShadow = true; // skull
+  part(headMat, 0, 0.02, 0.38, 0.35, 0.23, 0.44, headGeo);                   // rounded snout
+  part(mat(0x5a1420, 0.7), 0, -0.10, 0.30, 0.33, 0.07, 0.44);                // mouth line
+  part(jawMat, 0, -0.14, 0.23, 0.35, 0.13, 0.46);                            // lower jaw
+  var white = mat(0xffffff, 0.15), iris = mat(0x8a4b1f, 0.2), black = mat(0x0b0b0b, 0.1), green = mat(0x4aa82f, 0.35);
+  [-1, 1].forEach(function (sx) {
+    part(white, 0.23 * sx, 0.27, 0.27, 0.14, 0.14, 0.14);
+    part(iris, 0.245 * sx, 0.27, 0.385, 0.085, 0.095, 0.035);
+    part(black, 0.25 * sx, 0.27, 0.415, 0.05, 0.065, 0.015);
+    part(white, 0.23 * sx, 0.30, 0.43, 0.018, 0.018, 0.008);
+    part(green, 0.23 * sx, 0.37, 0.24, 0.17, 0.08, 0.17);      // eyelid
+    part(black, 0.10 * sx, 0.15, 0.76, 0.028, 0.022, 0.028);   // nostril
+  });
+  var tongue = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.015, 0.42), mat(0xe5304a, 0.5));
+  [-1, 1].forEach(function (sx) { // forked tip
+    var tip = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.015, 0.16), tongue.material);
+    tip.position.set(0.04 * sx, 0, 0.27); tip.rotation.y = 0.5 * sx;
+    tongue.add(tip);
+  });
+  tongue.position.set(0, -0.10, 0.72);
+  head.add(tongue);
+  scene.add(head);
+
+  // ---------- Snake body ----------
+  var bodyGeo = skin(0.4);
+  var bodyMeshes = [];
+  function makeBody(i) {
+    var m = new THREE.Mesh(bodyGeo, bodyMat);
+    var link = new THREE.Mesh(bodyGeo, bodyMat); // fills the gap so the body looks like one tube
+    m.position.y = link.position.y = 0.38;
+    m.castShadow = link.castShadow = true;
+    m.userData.link = link;
+    m.visible = link.visible = false; // only mark positions; the tube is what gets drawn
+    scene.add(m); scene.add(link);
+    return m;
+  }
+  // ---------- one smooth tube from neck to tail ----------
+  var SUB = 6, SIDES = 20, MAXR = (GRID * GRID + 1) * SUB, ROW = SIDES + 1;
+  var tPos = new Float32Array(MAXR * ROW * 3), tNor = new Float32Array(MAXR * ROW * 3);
+  var tUv = new Float32Array(MAXR * ROW * 2), tCol = new Float32Array(MAXR * ROW * 3), tIdx = [];
+  var back = new THREE.Color(0x5cbf3a), stripe = new THREE.Color(0x3f9a2c), belly = new THREE.Color(0xd9e36a);
+  for (var ri = 0; ri < MAXR; ri++)
+    for (var j = 0; j < ROW; j++) {
+      var v = ri * ROW + j, up = Math.cos(j / SIDES * TAU);
+      var col = up < -0.3 ? belly : (up > (ri % SUB < 3 ? 0.7 : 0.97) ? stripe : back);
+      tCol[v * 3] = col.r; tCol[v * 3 + 1] = col.g; tCol[v * 3 + 2] = col.b;
+      tUv[v * 2] = ri / SUB * 0.5; tUv[v * 2 + 1] = j / SIDES;
+      if (ri < MAXR - 1 && j < SIDES) tIdx.push(v, v + ROW, v + 1, v + 1, v + ROW, v + ROW + 1);
+    }
+  scaleTex.wrapS = scaleTex.wrapT = THREE.RepeatWrapping;
+  var tubeGeo = new THREE.BufferGeometry();
+  var posAttr = new THREE.BufferAttribute(tPos, 3), norAttr = new THREE.BufferAttribute(tNor, 3);
+  tubeGeo.setAttribute('position', posAttr);
+  tubeGeo.setAttribute('normal', norAttr);
+  tubeGeo.setAttribute('uv', new THREE.BufferAttribute(tUv, 2));
+  tubeGeo.setAttribute('color', new THREE.BufferAttribute(tCol, 3));
+  tubeGeo.setIndex(tIdx);
+  var tube = new THREE.Mesh(tubeGeo, bodyMat);
+  tube.castShadow = true; tube.frustumCulled = false;
+  scene.add(tube);
+
+  function spline(a, b, c, d, t) { // Catmull-Rom
+    return 0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t * t * t);
+  }
+  function updateTube() {
+    var pts = [head.position];
+    for (var i = 0; i < snake.length - 1; i++) pts.push(bodyMeshes[i].position);
+    var last = pts.length - 1, rings = last * SUB + 1;
+    for (var k = 0; k < rings; k++) {
+      var seg = Math.min(last - 1, Math.floor(k / SUB)), t = k / SUB - seg;
+      var p0 = pts[Math.max(0, seg - 1)], p1 = pts[seg], p2 = pts[seg + 1], p3 = pts[Math.min(last, seg + 2)];
+      var x = spline(p0.x, p1.x, p2.x, p3.x, t), z = spline(p0.z, p1.z, p2.z, p3.z, t);
+      var dx = spline(p0.x, p1.x, p2.x, p3.x, t + 0.05) - x, dz = spline(p0.z, p1.z, p2.z, p3.z, t + 0.05) - z;
+      var len = Math.sqrt(dx * dx + dz * dz) || 1, sx = dz / len, sz = -dx / len;
+      var f = k / (rings - 1), rad = f < 0.5 ? 0.29 : 0.29 - 0.26 * (f - 0.5) / 0.5;
+      rad *= Math.min(1, 0.9 + 0.1 * k / SUB); // neck tucks into the head
+      for (var j = 0; j < ROW; j++) {
+        var ang = j / SIDES * TAU, side = Math.sin(ang), up = Math.cos(ang), o = (k * ROW + j) * 3;
+        tNor[o] = sx * side; tNor[o + 1] = up; tNor[o + 2] = sz * side;
+        tPos[o] = x + sx * side * rad; tPos[o + 1] = rad + 0.02 + up * rad; tPos[o + 2] = z + sz * side * rad;
+      }
+    }
+    posAttr.needsUpdate = norAttr.needsUpdate = true;
+    tubeGeo.setDrawRange(0, (rings - 1) * SIDES * 6);
+  }
+
+  function syncBodies() {
+    var need = snake.length - 1;
+    while (bodyMeshes.length < need) bodyMeshes.push(makeBody(bodyMeshes.length));
+  }
+  function rebuildBodies() {
+    for (var i = 0; i < bodyMeshes.length; i++) { scene.remove(bodyMeshes[i].userData.link); scene.remove(bodyMeshes[i]); }
+    bodyMeshes.length = 0;
+    syncBodies();
+  }
+
+  // ---------- Apple ----------
+  var appleGroup = new THREE.Group();
+  var appleBody = new THREE.Mesh(
+    new THREE.SphereGeometry(0.32, 18, 14),
+    new THREE.MeshStandardMaterial({ color: 0xd84335, roughness: 0.35 })
+  );
+  appleBody.scale.set(1, 0.95, 1);
+  appleBody.castShadow = true;
+  var stem = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.035, 0.045, 0.28, 8),
+    new THREE.MeshStandardMaterial({ color: 0x6d4c41, roughness: 0.9 })
+  );
+  stem.position.y = 0.42;
+  stem.rotation.z = 0.25;
+  stem.castShadow = true;
+  var leaf = new THREE.Mesh(
+    new THREE.SphereGeometry(0.11, 12, 8),
+    new THREE.MeshStandardMaterial({ color: 0x43a047, roughness: 0.6 })
+  );
+  leaf.scale.set(1.7, 0.35, 0.9);
+  leaf.position.set(0.2, 0.5, 0);
+  leaf.rotation.z = 0.5;
+  appleGroup.add(appleBody, stem, leaf);
+  scene.add(appleGroup);
+
+  // ---------- Particles ----------
+  var partGeo = new THREE.SphereGeometry(0.06, 6, 6);
+  var particles = [];
+  var PART_COLORS = [0xff8a65, 0xffd54f, 0x81c784, 0xffffff];
+  function spawnParticles(pos) {
+    for (var i = 0; i < 16; i++) {
+      var m = new THREE.Mesh(partGeo, new THREE.MeshBasicMaterial({
+        color: PART_COLORS[i % 4], transparent: true, opacity: 1
+      }));
+      m.position.copy(pos);
+      m.scale.setScalar(0.6 + Math.random());
+      scene.add(m);
+      particles.push({
+        m: m,
+        v: new THREE.Vector3(
+          (Math.random() - 0.5) * 3.5,
+          1.2 + Math.random() * 2.8,
+          (Math.random() - 0.5) * 3.5
+        ),
+        life: 0.6 + Math.random() * 0.4,
+        age: 0
+      });
+    }
+  }
+  function updateParticles(dt) {
+    for (var i = particles.length - 1; i >= 0; i--) {
+      var p = particles[i];
+      p.age += dt;
+      if (p.age >= p.life) {
+        scene.remove(p.m);
+        p.m.material.dispose();
+        particles.splice(i, 1);
+        continue;
+      }
+      p.v.y -= 8 * dt;
+      p.m.position.addScaledVector(p.v, dt);
+      p.m.material.opacity = 1 - p.age / p.life;
+    }
+  }
+
+  // ============================ Game state ============================
+  var snake, prevSnake, dir, inputQueue, appleCell;
+  var score = 0;
+  var tickInterval = BASE_TICK;
+  var tickTimer = 0;
+  var renderT = 0;
+  var headYaw = Math.PI / 2;
+  var eatPulse = 0;
+  var timeSec = 0;
+  var state = 'start';   // 'start' | 'playing' | 'paused' | 'over'
+  var best = 0;
+
+  function loadBest() {
+    try { return parseInt(localStorage.getItem('snake3d_best'), 10) || 0; }
+    catch (e) { return 0; }
+  }
+  function saveBest(v) {
+    try { localStorage.setItem('snake3d_best', String(v)); } catch (e) {}
+  }
+  best = loadBest();
+  el.best.textContent = best;
+
+  function cellToWorldX(c) { return c - HALF + 0.5; }
+  function cellToWorldZ(c) { return c - HALF + 0.5; }
+
+  function spawnApple() {
+    var occ = {};
+    for (var i = 0; i < snake.length; i++) occ[snake[i].x + ',' + snake[i].z] = true;
+    var free = [];
+    for (var x = 0; x < GRID; x++)
+      for (var z = 0; z < GRID; z++)
+        if (!occ[x + ',' + z]) free.push(x * GRID + z);
+    if (free.length === 0) return false;
+    var k = free[(Math.random() * free.length) | 0];
+    appleCell = { x: (k / GRID) | 0, z: k % GRID };
+    appleGroup.position.set(cellToWorldX(appleCell.x), 0.38, cellToWorldZ(appleCell.z));
+
+
+    return true;
+  }
+
+  function reset() {
+    snake = [{ x: 10, z: 10 }, { x: 9, z: 10 }, { x: 8, z: 10 }, { x: 7, z: 10 }];
+    prevSnake = snake.map(function (s) { return { x: s.x, z: s.z }; });
+    dir = { x: 1, z: 0 };
+    inputQueue = [];
+    score = 0;
+    tickInterval = BASE_TICK;
+    tickTimer = 0;
+    renderT = 0;
+    headYaw = Math.atan2(dir.x, dir.z);
+    eatPulse = 0;
+    rebuildBodies();
+    el.score.textContent = score;
+    spawnApple();
+  }
+
+  function startGame() {
+    ensureAudio();
+    reset();
+    state = 'playing';
+    hide(el.start);
+    hide(el.over);
+    hide(el.pause);
+    el.pauseBtn.textContent = '⏸';
+  }
+
+  function togglePause() {
+    if (!el.settingsPanel.classList.contains('hidden')) return;
+    if (state === 'playing') {
+      state = 'paused';
+      show(el.pause);
+      el.pauseBtn.textContent = '▶';
+    } else if (state === 'paused') {
+      state = 'playing';
+      hide(el.pause);
+      el.pauseBtn.textContent = '⏸';
+    }
+  }
+
+  function step() {
+    var d = inputQueue.length ? inputQueue.shift() : dir;
+    dir = d;
+    var h = snake[0];
+    var nh = { x: h.x + d.x, z: h.z + d.z };
+    // wall collision
+    if (nh.x < 0 || nh.x >= GRID || nh.z < 0 || nh.z >= GRID) { gameOver(false); return; }
+    var growing = (nh.x === appleCell.x && nh.z === appleCell.z);
+    // self collision (tail cell is safe when not growing, it moves away this tick)
+    var check = growing ? snake : snake.slice(0, -1);
+    for (var i = 0; i < check.length; i++) {
+      if (check[i].x === nh.x && check[i].z === nh.z) { gameOver(false); return; }
+    }
+    prevSnake = snake.map(function (s) { return { x: s.x, z: s.z }; });
+    snake.unshift(nh);
+    if (growing) {
+      score += 10;
+      tickInterval = Math.max(MIN_TICK, tickInterval * SPEEDUP);
+      eatPulse = 1;
+      el.score.textContent = score;
+      spawnParticles(new THREE.Vector3(
+        cellToWorldX(nh.x), 0.5, cellToWorldZ(nh.z)
+      ));
+      playEat();
+      syncBodies();
+      if (!spawnApple()) { gameOver(true); return; }
+    } else {
+      snake.pop();
+    }
+  }
+
+  function gameOver(won) {
+    state = 'over';
+    renderT = 1;
+    var newRecord = score > 0 && score > best;
+    if (newRecord) { best = score; saveBest(best); }
+    el.newBest.style.display = newRecord ? 'block' : 'none';
+    el.finalScore.textContent = score;
+    el.finalBest.textContent = best;
+    el.overTitle.textContent = won ? 'You Win! 🏆' : 'Game Over';
+    el.best.textContent = best;
+    show(el.over);
+    playOver();
+  }
+
+  // ============================ Input ============================
+  function queueDir(x, z) {
+    var last = inputQueue.length ? inputQueue[inputQueue.length - 1] : dir;
+    if (fpView) {
+    if (x === 0) return;                             // first person: only left / right turns
+    var nx = x > 0 ? -last.z : last.z;
+    z = x > 0 ? last.x : -last.x;
+    x = nx;
+    } else if ((x === last.x && z === last.z) || (x === -last.x && z === -last.z)) return;
+    if (inputQueue.length < 3) inputQueue.push({ x: x, z: z });
+  }
+
+  var KEY_DIRS = {
+    ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0],
+    w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0],
+    W: [0, -1], S: [0, 1], A: [-1, 0], D: [1, 0]
+  };
+  window.addEventListener('keydown', function (e) {
+    var k = e.key;
+    if (previewing) { if (k === 'Escape') $('skinDone').click(); return; }
+    if (!el.settingsPanel.classList.contains('hidden')) {
+      if (k === 'Escape') el.settingsClose.click();
+      return;
+    }
+    if (k === ' ') {
+      e.preventDefault();
+      if (state === 'start') startGame();
+      else if (state === 'playing' || state === 'paused') togglePause();
+      return;
+    }
+    if (k === 'Enter' && state === 'over') { startGame(); return; }
+    var d = KEY_DIRS[k];
+    if (!d) return;
+    e.preventDefault();
+    ensureAudio();
+    if (state === 'start') startGame();
+    if (state === 'playing') queueDir(d[0], d[1]);
+  });
+
+  el.startBtn.addEventListener('click', startGame);
+  el.againBtn.addEventListener('click', startGame);
+  el.pauseBtn.addEventListener('click', function () {
+    ensureAudio();
+    if (state === 'playing' || state === 'paused') togglePause();
+  });
+
+  // settings panel
+  var wasPlaying = false;
+  el.settingsBtn.addEventListener('click', function () {
+    ensureAudio();
+    wasPlaying = (state === 'playing');
+    if (wasPlaying) togglePause();
+    show(el.settingsPanel);
+    el.soundToggle.checked = soundEnabled;
+    el.minimapToggle.checked = $('minimap').style.display !== 'none';
+  });
+  el.settingsClose.addEventListener('click', function () {
+    hide(el.settingsPanel);
+    if (wasPlaying && state === 'paused') togglePause();
+    wasPlaying = false;
+  });
+  el.soundToggle.addEventListener('change', function () {
+    soundEnabled = this.checked;
+    saveSettings();
+  });
+  el.minimapToggle.addEventListener('change', function () {
+    $('minimap').style.display = this.checked ? 'block' : 'none';
+    saveSettings();
+  });
+
+  $('lobbyBtn').addEventListener('click', function () {
+    hide(el.settingsPanel);
+    wasPlaying = false;
+    reset();          // fresh snake; best score and settings are kept
+    state = 'start';
+    hide(el.pause);    // the settings button had paused the game
+    hide(el.over);
+    show(el.start);
+  });
+
+  // on-screen d-pad
+  var dpadBtns = document.querySelectorAll('#dpad button');
+  for (var di = 0; di < dpadBtns.length; di++) {
+    (function (b) {
+      b.addEventListener('pointerdown', function (e) {
+        e.preventDefault();
+        ensureAudio();
+        var dx = parseInt(b.getAttribute('data-dx'), 10);
+        var dz = parseInt(b.getAttribute('data-dz'), 10);
+        if (state === 'start') startGame();
+        if (state === 'playing') queueDir(dx, dz);
+      });
+    })(dpadBtns[di]);
+  }
+
+  // swipe gestures
+  var sw = null;
+  document.addEventListener('touchstart', function (e) {
+    if (e.touches.length === 1) {
+      sw = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      ensureAudio();
+    }
+  }, { passive: true });
+  document.addEventListener('touchmove', function (e) {
+    if (sw && !(e.target && e.target.closest && e.target.closest('button'))) e.preventDefault();
+  }, { passive: false });
+  document.addEventListener('touchend', function (e) {
+    if (!sw || previewing) { sw = null; return; } // no swipe controls on the color screen
+    var t = e.changedTouches[0];
+    var dx = t.clientX - sw.x, dy = t.clientY - sw.y;
+    sw = null;
+    if (Math.abs(dx) < 24 && Math.abs(dy) < 24) return;
+    if (e.target && e.target.closest && e.target.closest('button')) return;
+    ensureAudio();
+    if (state === 'start') startGame();
+    if (state === 'playing') {
+      if (Math.abs(dx) > Math.abs(dy)) queueDir(dx > 0 ? 1 : -1, 0);
+      else queueDir(0, dy > 0 ? 1 : -1);
+    }
+  });
+
+  // auto-pause when tab hidden
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden && state === 'playing') togglePause();
+  });
+
+  document.addEventListener('contextmenu', function (e) {
+    if (e.target === renderer.domElement) e.preventDefault();
+  });
+
+  window.addEventListener('resize', function () {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  // ============================ Rendering ============================
+  function easeInOut(t) { return t * t * (3 - 2 * t); }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+
+  var camGoal = new THREE.Vector3(), camLook = new THREE.Vector3(0.5, 0, 0.5);
+  var fpView = true;
+  try { fpView = localStorage.getItem('snake3d_view') !== 'top'; } catch (e) {}
+  function applyView() {
+    document.body.classList.toggle('fp', fpView);
+    camera.fov = fpView ? 95 : 50;
+    camera.updateProjectionMatrix();
+  }
+  applyView();
+  $('viewBtn').addEventListener('click', function () {
+    fpView = !fpView;
+    inputQueue = []; // queued turns mean different things in each view
+    camLook.set(head.position.x, 0, head.position.z);
+    applyView();
+    try { localStorage.setItem('snake3d_view', fpView ? 'fp' : 'top'); } catch (e) {}
+    this.blur(); // so Space keeps pausing instead of pressing this button
+  });
+  var camYaw = Math.PI / 2; // starting direction is +x
+  var camLook = new THREE.Vector3(0.5, 0, 0.5);
+
+  function updateVisuals(dt) {
+    var e = renderT; // linear: constant speed, no stop-and-go
+
+    // body segments: interpolate previous cell -> current cell
+    for (var i = 0; i < bodyMeshes.length; i++) {
+      var ci = i + 1;
+      var c = snake[ci], p = prevSnake[ci] || c; // grown tail stays in place
+      var m = bodyMeshes[i];
+      m.position.x = lerp(cellToWorldX(p.x), cellToWorldX(c.x), e);
+      m.position.z = lerp(cellToWorldZ(p.z), cellToWorldZ(c.z), e);
+      var taper = 1.05 - 0.55 * ci / snake.length;
+      m.scale.setScalar(taper);
+      var f = snake[ci - 1], fp = prevSnake[ci - 1] || f, link = m.userData.link;
+      link.position.x = (m.position.x + lerp(cellToWorldX(fp.x), cellToWorldX(f.x), e)) / 2;
+      link.position.z = (m.position.z + lerp(cellToWorldZ(fp.z), cellToWorldZ(f.z), e)) / 2;
+      link.scale.setScalar(taper);
+    }
+
+    // head
+    var hc = snake[0], hp = prevSnake[0] || hc;
+    head.position.x = lerp(cellToWorldX(hp.x), cellToWorldX(hc.x), e);
+    head.position.z = lerp(cellToWorldZ(hp.z), cellToWorldZ(hc.z), e);
+    head.position.y = 0.40;
+    var targetYaw = Math.atan2(dir.x, dir.z);
+    var dyaw = (((targetYaw - headYaw) % TAU) + TAU + Math.PI) % TAU - Math.PI;
+    headYaw += dyaw * Math.min(1, dt * 10);
+    head.rotation.y = headYaw;
+    head.rotation.x = 0.06 * Math.sin(timeSec * 3); // gentle bob
+
+    updateTube();
+
+    // tongue flick
+    var flick = Math.pow(Math.max(0, Math.sin(timeSec * 2.4)), 8);
+    tongue.scale.z = 0.5 + flick * 0.9;
+    tongue.position.z = 0.70 + flick * 0.20;
+
+    // eating pulse on head
+    eatPulse = Math.max(0, eatPulse - dt * 4);
+    head.scale.setScalar(0.92 * (1 + 0.2 * eatPulse));
+
+    // apple: spin + bob
+    if (appleCell) {
+      appleGroup.rotation.y += dt * 1.8;
+      appleGroup.position.y = 0.38 + Math.sin(timeSec * 2.2) * 0.08;
+    }
+
+    updateParticles(dt);
+
+    // field of view widens smoothly as the snake grows (snake starts with 4 parts)
+    var grown = Math.max(0, snake.length - 4);
+    var fov = fpView ? Math.min(135, 95 + grown * 4) : Math.min(70, 50 + grown);
+    if (Math.abs(fov - camera.fov) > 0.05) {
+      camera.fov += (fov - camera.fov) * Math.min(1, dt * 4);
+      camera.updateProjectionMatrix();
+    }
+    // camera: chase view or the old top-down view
+    if (!fpView) {
+      camGoal.set(head.position.x, 0, head.position.z);
+      camLook.lerp(camGoal, 1 - Math.exp(-6 * dt));
+      camera.position.copy(camLook).add(CAM_OFFSET);
+      camera.lookAt(camLook);
+    } else {
+    var dy = Math.atan2(dir.x, dir.z) - camYaw;
+    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    camYaw += dy * (1 - Math.exp(-7 * dt));
+    var fx = Math.sin(camYaw), fz = Math.cos(camYaw);
+    camera.position.set(head.position.x - fx * 2.8, 2.5, head.position.z - fz * 2.8);
+    camera.lookAt(head.position.x + fx * 2.5, 0.3, head.position.z + fz * 2.5);
+    }
+  }
+
+  // ============================ Minimap ============================
+  function renderMinimap() {
+    var canvas = $('minimapCanvas');
+    var ctx = canvas.getContext('2d');
+    var w = canvas.width, c = w / GRID;
+    function px(p) { return (p.x + 0.5) * c; }
+    function pz(p) { return (p.z + 0.5) * c; }
+    function dot(x, y, rad, color) {
+      ctx.fillStyle = color; ctx.beginPath(); ctx.arc(x, y, rad, 0, TAU); ctx.fill();
+    }
+    ctx.clearRect(0, 0, w, w);
+    ctx.save();
+    for (var x = 0; x < GRID; x++)
+      for (var z = 0; z < GRID; z++) {
+        ctx.fillStyle = (x + z) % 2 ? '#1f4d2b' : '#285c34';
+        ctx.fillRect(x * c, z * c, c, c);
+      }
+    ctx.strokeStyle = '#d7a86e'; ctx.lineWidth = 6; ctx.strokeRect(0, 0, w, w);
+
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    // tapered body with a dark outline
+    [['#06140a', 6], [skinColor, 0]].forEach(function (pass) {
+      for (var i = snake.length - 1; i > 0; i--) {
+        ctx.strokeStyle = pass[0];
+        ctx.lineWidth = c * (1.05 - 0.6 * i / snake.length) + pass[1];
+        ctx.beginPath(); ctx.moveTo(px(snake[i]), pz(snake[i])); ctx.lineTo(px(snake[i - 1]), pz(snake[i - 1])); ctx.stroke();
+      }
+    });
+    if (appleCell) {
+      var x = px(appleCell), y = pz(appleCell);
+      dot(x, y, c * 1.1, 'rgba(255,235,59,0.3)');
+      dot(x, y, c * 0.62, '#ff3b30');
+      dot(x - c * 0.2, y - c * 0.2, c * 0.16, '#ffd0cc');
+      dot(x + c * 0.25, y - c * 0.65, c * 0.22, '#7ed957');
+    }
+    // head with eyes and tongue, facing the way you move
+    var hx = px(snake[0]), hz = pz(snake[0]), dx = dir.x * c, dz = dir.z * c;
+    ctx.strokeStyle = '#ff5470'; ctx.lineWidth = c * 0.18;
+    ctx.beginPath(); ctx.moveTo(hx, hz); ctx.lineTo(hx + dx * 1.35, hz + dz * 1.35); ctx.stroke();
+    dot(hx, hz, c * 0.8 + 3, '#06140a');
+    dot(hx, hz, c * 0.8, skinColor);
+    [-1, 1].forEach(function (k) {
+      var ex = hx + dx * 0.3 - dz * 0.4 * k, ey = hz + dz * 0.3 + dx * 0.4 * k;
+      dot(ex, ey, c * 0.3, '#fff');
+      dot(ex + dx * 0.1, ey + dz * 0.1, c * 0.16, '#000');
+    });
+    ctx.restore();
+  }
+
+  // ============================ Snake color ============================
+  var SKINS = [ // back, stripe, belly
+    [0x5cbf3a, 0x3f9a2c, 0xd9e36a], [0x2f8fe0, 0x1f63b0, 0xbfe6ff], [0xe2483d, 0xa82a22, 0xffd2a8],
+    [0xf2b51d, 0xc4870a, 0xfff0a8], [0x9455d6, 0x6a32a8, 0xe5ccff], [0xec5fa0, 0xb93676, 0xffd6e8]
+  ];
+  var skinColor = '#5cbf3a', previewing = false;
+  function hex(n) { return '#' + ('000000' + n.toString(16)).slice(-6); }
+  function applySkin(n) {
+    var k = SKINS[n] || SKINS[0];
+    var b = new THREE.Color(k[0]), st = new THREE.Color(k[1]), be = new THREE.Color(k[2]);
+    var pos = headGeo.attributes.position, colAttr = headGeo.attributes.color;
+    for (var i = 0; i < pos.count; i++) {
+      var c = pos.getY(i) < -0.25 ? be : b;
+      colAttr.setXYZ(i, c.r, c.g, c.b);
+    }
+    colAttr.needsUpdate = true;
+    for (var v = 0; v < MAXR * ROW; v++) {
+      var up = Math.cos((v % ROW) / SIDES * TAU), t = up < -0.3 ? be : (up > (Math.floor(v / ROW) % SUB < 3 ? 0.7 : 0.97) ? st : b);
+      tCol[v * 3] = t.r; tCol[v * 3 + 1] = t.g; tCol[v * 3 + 2] = t.b;
+    }
+    tubeGeo.attributes.color.needsUpdate = true;
+    green.color.set(k[0]); jawMat.color.set(k[2]);
+    skinColor = hex(k[0]); lastMapKey = '';
+    var sw = $('swatches').children;
+    for (var j = 0; j < sw.length; j++) sw[j].classList.toggle('on', j === n);
+    try { localStorage.setItem('snake3d_skin', String(n)); } catch (e) {}
+  }
+  SKINS.forEach(function (k, n) {
+    var btn = document.createElement('button');
+    btn.style.background = hex(k[0]);
+    btn.title = 'Color ' + (n + 1);
+    btn.addEventListener('click', function () { applySkin(n); });
+    $('swatches').appendChild(btn);
+  });
+  $('skinBtn').addEventListener('click', function () {
+    previewing = true;
+    document.body.classList.add('skin');
+    hide(el.start); show($('skinScreen'));
+  });
+  $('skinDone').addEventListener('click', function () {
+    previewing = false;
+    document.body.classList.remove('skin');
+    hide($('skinScreen')); show(el.start);
+    applyView();
+  });
+  function previewCamera() { // slow circle around the front of the snake
+    var a = Math.sin(timeSec * 0.6) * 1.1, h = head.position;
+    camera.fov = 60; camera.updateProjectionMatrix();
+    camera.position.set(h.x + Math.cos(a) * 3.2, 2.0, h.z + Math.sin(a) * 3.2);
+    camera.lookAt(h.x - 0.5, -0.3, h.z);
+  }
+
+  // ============================ Head styles ============================
+  var gold = new THREE.MeshStandardMaterial({ color: 0xffc928, roughness: 0.25, metalness: 0.5 });
+  var ivory = mat(0xf4e6c0, 0.4), shades = mat(0x111118, 0.05), ruby = mat(0xe0203a, 0.2);
+  function add(group, geo, m, x, y, z, rx, rz) {
+    var o = new THREE.Mesh(geo, m);
+    o.position.set(x, y, z); o.rotation.x = rx || 0; o.rotation.z = rz || 0;
+    group.add(o);
+  }
+  var dragon = new THREE.Group(), crown = new THREE.Group(), cool = new THREE.Group();
+  [-1, 1].forEach(function (sx) {
+    add(dragon, new THREE.ConeGeometry(0.09, 0.38, 12), ivory, 0.22 * sx, 0.44, -0.24, -1.0, -0.3 * sx);
+    add(cool, new THREE.BoxGeometry(0.27, 0.16, 0.04), shades, 0.22 * sx, 0.29, 0.46);
+    add(cool, new THREE.BoxGeometry(0.03, 0.04, 0.55), shades, 0.39 * sx, 0.33, 0.20);
+  });
+  add(cool, new THREE.BoxGeometry(0.18, 0.035, 0.035), shades, 0, 0.34, 0.46);
+  add(dragon, new THREE.ConeGeometry(0.06, 0.18, 8), ivory, 0, 0.42, -0.12, -0.6);
+  add(dragon, new THREE.ConeGeometry(0.05, 0.15, 8), ivory, 0, 0.36, -0.36, -0.8);
+  add(crown, new THREE.CylinderGeometry(0.18, 0.16, 0.10, 18, 1, true), gold, 0, 0.42, -0.10);
+  gold.side = THREE.DoubleSide;
+  for (var q = 0; q < 5; q++) {
+    var an = q / 5 * TAU, cx = Math.sin(an) * 0.165, cz = -0.10 + Math.cos(an) * 0.165;
+    add(crown, new THREE.ConeGeometry(0.05, 0.11, 8), gold, cx, 0.52, cz);
+    add(crown, new THREE.SphereGeometry(0.028, 8, 6), ruby, cx, 0.58, cz);
+  }
+  var STYLES = [['Classic', null], ['Dragon 🐲', dragon], ['King 👑', crown], ['Cool 😎', cool]];
+  STYLES.forEach(function (st) { if (st[1]) head.add(st[1]); });
+  function applyStyle(n) {
+    if (!STYLES[n]) n = 0;
+    STYLES.forEach(function (st, i) {
+      if (st[1]) st[1].visible = i === n;
+      st[2].classList.toggle('on', i === n);
+    });
+    try { localStorage.setItem('snake3d_style', String(n)); } catch (e) {}
+  }
+  STYLES.forEach(function (st, n) {
+    var btn = document.createElement('button');
+    btn.textContent = st[0];
+    btn.addEventListener('click', function () { applyStyle(n); });
+    st[2] = btn;
+    $('styles').appendChild(btn);
+  });
+
+  var lastNow = performance.now();
+  var lastMapKey = '';
+  loadSettings();
+  reset(); // set up the scene behind the start screen
+  var savedSkin = 0;
+  try { savedSkin = parseInt(localStorage.getItem('snake3d_skin'), 10) || 0; } catch (e) {}
+  applySkin(savedSkin);
+  var savedStyle = 0;
+  try { savedStyle = parseInt(localStorage.getItem('snake3d_style'), 10) || 0; } catch (e) {}
+  applyStyle(savedStyle);
+  el.soundToggle.checked = soundEnabled;
+  el.minimapToggle.checked = $('minimap').style.display !== 'none';
+
+  renderer.setAnimationLoop(function (now) {
+    var dt = Math.min(0.1, (now - lastNow) / 1000);
+    lastNow = now;
+    timeSec += dt;
+
+    if (state === 'playing') {
+      tickTimer += dt;
+      while (tickTimer >= tickInterval && state === 'playing') {
+        tickTimer -= tickInterval;
+        step();
+      }
+      if (state === 'playing') renderT = Math.min(1, tickTimer / tickInterval);
+    }
+
+    updateVisuals(dt);
+    animateWorld(dt, timeSec);
+    if (previewing) previewCamera();
+    renderer.render(scene, camera);
+    var mapKey = snake[0].x + "," + snake[0].z + "," + snake.length + "," + (appleCell && appleCell.x + "," + appleCell.z);
+    if (mapKey !== lastMapKey) { lastMapKey = mapKey; renderMinimap(); }
+  });
+})();
+</script>
+</body>
+</html>
