@@ -1263,9 +1263,6 @@
       netMsg('Friend disconnected.');
     });
   }
-  function netError(e) {
-    netMsg('Could not connect (' + e.type + '). Refresh and try again.');
-  }
   setInterval(function () {
     var text = '', wait = false;
     if (online()) {
@@ -1282,31 +1279,58 @@
   }, 300);
 
   var inviteLink = '';
+  var room = new URLSearchParams(location.search).get('room');
   function shareLink() {
-    netMsg('Send this to your friend and keep this page open: ' + inviteLink);
+    netMsg('Send this to your friend, then come back here: ' + inviteLink);
     if (navigator.share) navigator.share({ title: '3D Snake', url: inviteLink }).catch(function () {});
     else if (navigator.clipboard) navigator.clipboard.writeText(inviteLink).catch(function () {});
   }
-  $('inviteBtn').addEventListener('click', function () {
-    if (!window.Peer) { netMsg('Online play could not load.'); return; }
-    if (inviteLink) { shareLink(); return; }
-    var code = 'snk3d-' + Math.random().toString(36).slice(2, 10);
-    netMsg('Creating link...');
+  function reconnect() {
+    if (peer && peer.disconnected && !peer.destroyed) peer.reconnect();
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) reconnect(); });
+  function host(code) {
     peer = new Peer(code);
-    peer.on('open', function () { inviteLink = location.href.split(/[?#]/)[0] + '?room=' + code; shareLink(); });
+    peer.on('open', function () {
+      if (inviteLink) return; // reconnected
+      inviteLink = location.href.split(/[?#]/)[0] + '?room=' + code;
+      shareLink();
+    });
     peer.on('connection', function (c) {
       if (online()) { c.on('open', function () { c.close(); }); return; }
       wire(c);
     });
-    peer.on('error', netError);
+    peer.on('error', function (e) {
+      netMsg('Reconnecting (' + e.type + ')...');
+      setTimeout(function () {
+        if (peer.destroyed) host(code); else reconnect();
+      }, 3000);
+    });
+  }
+  function join() { wire(peer.connect(room, { reliable: true })); }
+  $('inviteBtn').addEventListener('click', function () {
+    if (!window.Peer) { netMsg('Online play could not load.'); return; }
+    if (inviteLink) { shareLink(); return; }
+    if (peer) return;
+    var code = null;
+    try { code = localStorage.getItem('snake3d_room'); } catch (e) {}
+    if (!code) code = 'snk3d-' + Math.random().toString(36).slice(2, 10);
+    try { localStorage.setItem('snake3d_room', code); } catch (e) {}
+    netMsg('Creating link...');
+    host(code);
   });
-  var room = new URLSearchParams(location.search).get('room');
   if (room && window.Peer) {
     $('inviteBtn').classList.add('hidden');
     netMsg('Connecting to your friend...');
     peer = new Peer();
-    peer.on('open', function () { wire(peer.connect(room, { reliable: true })); });
-    peer.on('error', netError);
+    peer.on('open', function () { if (!online()) join(); });
+    peer.on('error', function (e) {
+      netMsg('Waiting for your friend to open the game (' + e.type + ')...');
+      setTimeout(function () {
+        if (online() || peer.destroyed) return;
+        if (peer.disconnected) reconnect(); else join();
+      }, 3000);
+    });
   }
 
   var lastNow = performance.now();
